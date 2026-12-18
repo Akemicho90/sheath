@@ -56,7 +56,8 @@ export function getSettlementLock() {
 
 function phoneToGuestEmail(customerPhone: string): string {
   const digits = customerPhone.replace(/\D/g, '') || 'guest';
-  return `guest-${digits}@sheath.local`;
+  const domain = (process.env.PAYSTACK_RECEIPT_EMAIL_DOMAIN || 'sheathwellness.com').trim();
+  return `guest.${digits}@${domain}`;
 }
 
 export async function initializePaystackPayment(

@@ -2,9 +2,15 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+function parseNumberEnv(raw: string | undefined, fallback: number, min = 0): number {
+  if (!raw || !raw.trim()) return fallback;
+  const n = Number(raw.trim());
+  return Number.isFinite(n) && n >= min ? n : fallback;
+}
+
 export const config = {
-  port: Number(process.env.PORT ?? 4000),
-  basePublicUrl: (process.env.BASE_PUBLIC_URL ?? 'http://localhost:4000').replace(/\/+$/, ''),
+  port: parseNumberEnv(process.env.PORT, 4000, 1),
+  basePublicUrl: (process.env.BASE_PUBLIC_URL || 'http://localhost:4000').replace(/\/+$/, ''),
   supabase: {
     url: (process.env.SUPABASE_URL ?? '').replace(/\/+$/, ''),
     anonKey: process.env.SUPABASE_ANON_KEY ?? '',
@@ -14,10 +20,10 @@ export const config = {
       .map((e) => e.trim().toLowerCase())
       .filter(Boolean),
   },
-  maxGuestOrderNgn: Number(process.env.MAX_GUEST_ORDER_NGN ?? 50000),
-  nightSurchargeNgn: Number(process.env.NIGHT_SURCHARGE_NGN ?? 400),
-  nightSurchargeStartHour: Number(process.env.NIGHT_SURCHARGE_START_HOUR ?? 20),
-  nightSurchargeEndHour: Number(process.env.NIGHT_SURCHARGE_END_HOUR ?? 6),
+  maxGuestOrderNgn: parseNumberEnv(process.env.MAX_GUEST_ORDER_NGN, 50000, 1),
+  nightSurchargeNgn: parseNumberEnv(process.env.NIGHT_SURCHARGE_NGN, 400, 0),
+  nightSurchargeStartHour: parseNumberEnv(process.env.NIGHT_SURCHARGE_START_HOUR, 20, 0),
+  nightSurchargeEndHour: parseNumberEnv(process.env.NIGHT_SURCHARGE_END_HOUR, 6, 0),
   paystack: {
     secretKey: process.env.PAYSTACK_SECRET_KEY ?? '',
     publicKey: process.env.PAYSTACK_PUBLIC_KEY ?? '',

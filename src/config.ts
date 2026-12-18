@@ -53,9 +53,10 @@ export const config = {
       'SHEATH WELLNESS VENTURES',
   },
   termii: {
-    apiKey: process.env.TERMII_API_KEY ?? '',
-    senderId: process.env.TERMII_SENDER_ID ?? 'Sheath',
-    channel: process.env.TERMII_CHANNEL ?? 'dnd',
+    baseUrl: (process.env.TERMII_BASE_URL || 'https://api.ng.termii.com').replace(/\/+$/, ''),
+    apiKey: (process.env.TERMII_API_KEY ?? '').trim(),
+    senderId: (process.env.TERMII_SENDER_ID || 'Sheath').trim(),
+    channel: (process.env.TERMII_CHANNEL || 'dnd').trim(),
   },
 };
 

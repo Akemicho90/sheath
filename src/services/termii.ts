@@ -4,8 +4,14 @@ import { getSupabaseAdmin } from '../lib/supabase';
 
 export function normalizeNigerianPhone(phone: string): string {
   const cleaned = phone.replace(/[\s\-()]/g, '');
+  if (cleaned.startsWith('+2340') && cleaned.length >= 14) {
+    return `234${cleaned.slice(5)}`;
+  }
   if (cleaned.startsWith('+234')) {
     return cleaned.slice(1);
+  }
+  if (cleaned.startsWith('2340') && cleaned.length >= 13) {
+    return `234${cleaned.slice(4)}`;
   }
   if (cleaned.startsWith('234') && cleaned.length >= 13) {
     return cleaned;
@@ -31,6 +37,44 @@ export interface SmsDispatchResult {
   message: string;
 }
 
+async function postTermiiSms(params: {
+  to: string;
+  from: string;
+  sms: string;
+  channel: string;
+}): Promise<{ ok: boolean; messageId: string | null; errorMessage?: string }> {
+  const response = await fetch(`${config.termii.baseUrl}/api/sms/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      to: params.to,
+      from: params.from,
+      sms: params.sms,
+      type: 'plain',
+      channel: params.channel,
+      api_key: config.termii.apiKey,
+    }),
+  });
+
+  const rawText = await response.text();
+  let data: { message_id?: string; message?: string; code?: string } = {};
+  try {
+    data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+  } catch {
+    data = { message: rawText.slice(0, 180) || response.statusText };
+  }
+
+  if (response.ok && data.message_id) {
+    return { ok: true, messageId: data.message_id };
+  }
+
+  return {
+    ok: false,
+    messageId: null,
+    errorMessage: data.message || `${response.status} ${response.statusText}`,
+  };
+}
+
 export async function sendSms(params: {
   orderId?: string | null;
   recipientPhone: string;
@@ -48,33 +92,54 @@ export async function sendSms(params: {
   if (config.termii.apiKey) {
     provider = 'termii';
     try {
-      const response = await fetch('https://api.ng.termii.com/api/sms/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const attempts: Array<{ from: string; channel: string }> = [
+        { from: config.termii.senderId, channel: config.termii.channel },
+      ];
+
+      // Fall back to Termii's shared system sender if custom Sender ID is not yet approved
+      if (config.termii.senderId.toLowerCase() !== 'n-alert') {
+        attempts.push({ from: 'N-Alert', channel: config.termii.channel });
+        if (config.termii.channel !== 'generic') {
+          attempts.push({ from: 'N-Alert', channel: 'generic' });
+        }
+      }
+
+      let lastError = 'Termii SMS dispatch failed';
+      for (const attempt of attempts) {
+        const res = await postTermiiSms({
           to: normalizedPhone,
-          from: config.termii.senderId,
+          from: attempt.from,
           sms: params.message,
-          type: 'plain',
-          channel: config.termii.channel,
-          api_key: config.termii.apiKey,
-        }),
-      });
-      const data = (await response.json()) as {
-        message_id?: string;
-        message?: string;
-        code?: string;
-      };
-      if (response.ok && data.message_id) {
-        status = 'sent';
-        providerMessageId = data.message_id;
-      } else {
-        status = `error: ${data.message ?? response.statusText}`;
+          channel: attempt.channel,
+        });
+        if (res.ok && res.messageId) {
+          status = 'sent';
+          providerMessageId = res.messageId;
+          lastError = '';
+          break;
+        }
+        lastError = res.errorMessage ?? lastError;
+        const senderRejected = /sender|application|not found|approved|route/i.test(lastError);
+        if (!senderRejected) {
+          break;
+        }
+      }
+
+      if (lastError) {
+        status = `error: ${lastError}`;
         providerMessageId = null;
+        console.error('[Termii] SMS failed:', {
+          recipientPhone: normalizedPhone,
+          configuredSender: config.termii.senderId,
+          channel: config.termii.channel,
+          error: lastError,
+        });
       }
     } catch (err) {
-      status = `error: ${err instanceof Error ? err.message : 'network failure'}`;
+      const msg = err instanceof Error ? err.message : 'network failure';
+      status = `error: ${msg}`;
       providerMessageId = null;
+      console.error('[Termii] SMS exception:', msg);
     }
   }
 

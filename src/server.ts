@@ -1,7 +1,7 @@
 import cors from 'cors';
 import express, { NextFunction, Request, Response } from 'express';
 import { config } from './config';
-import { getSupabaseAdmin } from './lib/supabase';
+import { getSupabaseAdmin, isSupabaseConfigured } from './lib/supabase';
 import { adminRouter } from './routes/admin';
 import { storefrontRouter } from './routes/storefront';
 import { OrderRecord } from './services/orderFulfillment';
@@ -26,6 +26,17 @@ app.use(
     },
   })
 );
+
+app.get('/', (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'sheath-api',
+    database: 'supabase',
+    auth: 'supabase',
+    supabaseConfigured: isSupabaseConfigured(),
+    health: '/api/health',
+  });
+});
 
 app.use('/api', storefrontRouter);
 app.use('/api/admin', adminRouter);

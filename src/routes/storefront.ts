@@ -2,7 +2,10 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { config, isNightWindow } from '../config';
-import { findStateByCode, NIGERIAN_STATES } from '../data/locations';
+import {
+  getResolvedStates,
+  listLandmarks,
+} from '../services/locations';
 import { getSupabaseAdmin, isSupabaseConfigured } from '../lib/supabase';
 import { resolveOptionalSupabaseUser } from '../services/adminAuth';
 import {
@@ -100,20 +103,15 @@ storefrontRouter.get('/products/:id', async (req, res, next) => {
 
 storefrontRouter.get('/landmarks', async (_req, res, next) => {
   try {
-    const supabase = getSupabaseAdmin();
-    const { data: landmarks, error } = await supabase
-      .from('landmarks')
-      .select('*')
-      .eq('active', 1)
-      .order('delivery_fee_ngn', { ascending: true })
-      .order('name', { ascending: true });
-
-    if (error) throw new Error(error.message);
+    const [states, landmarks] = await Promise.all([
+      getResolvedStates(),
+      listLandmarks(false),
+    ]);
 
     res.json({
-      states: NIGERIAN_STATES,
-      activeStateCode: 'EN',
-      landmarks: landmarks ?? [],
+      states,
+      activeStateCode: states.find((s) => s.isActive)?.code ?? 'EN',
+      landmarks,
       nightWindowActive: isNightWindow(),
       nightSurchargeNgn: config.nightSurchargeNgn,
       maxGuestOrderNgn: config.maxGuestOrderNgn,
@@ -132,11 +130,12 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
     }
 
     const { customerPhone, stateCode, landmarkId, landmarkNotes, items } = parsed.data;
-    const state = findStateByCode(stateCode);
+    const states = await getResolvedStates();
+    const state = states.find((s) => s.code === stateCode.toUpperCase());
     if (!state || !state.isActive) {
       res.status(400).json({
         error: state
-          ? `Delivery in ${state.name} is coming soon. Only Enugu (Nsukka) is currently active.`
+          ? `Delivery in ${state.name} is currently disabled or coming soon.`
           : 'Selected state is not supported',
       });
       return;
@@ -458,6 +457,53 @@ storefrontRouter.get('/track/:token', async (req, res, next) => {
         dispatchedAt: order.dispatched_at,
         deliveredAt: order.delivered_at,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const feedbackSchema = z.object({
+  category: z
+    .enum(['General', 'Product Request', 'Delivery', 'Packaging'])
+    .optional()
+    .default('General'),
+  orderCode: z.string().trim().max(32).optional().default(''),
+  message: z
+    .string()
+    .trim()
+    .min(3, 'Please enter at least 3 characters of feedback')
+    .max(500, 'Feedback must be 500 characters or fewer'),
+});
+
+storefrontRouter.post('/feedback', async (req, res, next) => {
+  try {
+    const parsed = feedbackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid feedback' });
+      return;
+    }
+
+    const supabase = getSupabaseAdmin();
+    const optionalUser = await resolveOptionalSupabaseUser(req.header('authorization'));
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+
+    const { error } = await supabase.from('feedback').insert({
+      id,
+      user_id: optionalUser?.id ?? null,
+      category: parsed.data.category,
+      order_code: parsed.data.orderCode,
+      message: parsed.data.message,
+      created_at: createdAt,
+    });
+
+    if (error) throw new Error(error.message);
+
+    res.status(201).json({
+      submitted: true,
+      id,
+      createdAt,
     });
   } catch (err) {
     next(err);

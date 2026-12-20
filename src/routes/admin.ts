@@ -9,6 +9,12 @@ import {
   verifyAdminAccessToken,
 } from '../services/adminAuth';
 import { getProductWithVariants, listProductsWithVariants } from '../services/catalog';
+import {
+  getResolvedStates,
+  listLandmarks,
+  setLandmarkActive,
+  setStateActive,
+} from '../services/locations';
 import { OrderRecord } from '../services/orderFulfillment';
 import { getSettlementLock, refundPaystackPayment } from '../services/paystack';
 import { sendRiderDispatchSms } from '../services/termii';
@@ -638,15 +644,23 @@ adminRouter.post('/orders/:id/refund', async (req, res, next) => {
 adminRouter.get('/compliance', async (_req, res, next) => {
   try {
     const supabase = getSupabaseAdmin();
-    const [{ data: ordersData, error: ordersErr }, { data: recentSms, error: smsErr }] =
-      await Promise.all([
-        supabase.from('orders').select('payment_status, total_ngn'),
-        supabase
-          .from('sms_logs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(20),
-      ]);
+    const [
+      { data: ordersData, error: ordersErr },
+      { data: recentSms, error: smsErr },
+      feedbackRes,
+    ] = await Promise.all([
+      supabase.from('orders').select('payment_status, total_ngn'),
+      supabase
+        .from('sms_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(20),
+      supabase
+        .from('feedback')
+        .select('id, category, order_code, message, created_at')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
 
     if (ordersErr) throw new Error(ordersErr.message);
     if (smsErr) throw new Error(smsErr.message);
@@ -668,7 +682,54 @@ adminRouter.get('/compliance', async (_req, res, next) => {
       discreetPackagingProtocol: 'Plain opaque mailers with neutral labeling required prior to dispatch.',
       stats,
       recentSms: recentSms ?? [],
+      recentFeedback: feedbackRes.error ? [] : (feedbackRes.data ?? []),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --- Locations (States & Landmarks Enable/Disable) ---
+
+adminRouter.get('/locations', async (_req, res, next) => {
+  try {
+    const [states, landmarks] = await Promise.all([
+      getResolvedStates(),
+      listLandmarks(true),
+    ]);
+    res.json({ states, landmarks });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const toggleLocationSchema = z.object({
+  active: z.boolean(),
+});
+
+adminRouter.patch('/locations/states/:code', async (req, res, next) => {
+  try {
+    const parsed = toggleLocationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Boolean "active" field is required' });
+      return;
+    }
+    const states = await setStateActive(req.params.code, parsed.data.active);
+    res.json({ states });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.patch('/locations/landmarks/:id', async (req, res, next) => {
+  try {
+    const parsed = toggleLocationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Boolean "active" field is required' });
+      return;
+    }
+    const landmark = await setLandmarkActive(req.params.id, parsed.data.active);
+    res.json({ landmark });
   } catch (err) {
     next(err);
   }

@@ -12,8 +12,8 @@ import { getProductWithVariants, listProductsWithVariants } from '../services/ca
 import {
   getResolvedStates,
   listLandmarks,
-  setLandmarkActive,
   setStateActive,
+  updateLandmark,
 } from '../services/locations';
 import { OrderRecord } from '../services/orderFulfillment';
 import { getSettlementLock, refundPaystackPayment } from '../services/paystack';
@@ -703,13 +703,22 @@ adminRouter.get('/locations', async (_req, res, next) => {
   }
 });
 
-const toggleLocationSchema = z.object({
+const toggleStateSchema = z.object({
   active: z.boolean(),
 });
 
+const updateLandmarkSchema = z
+  .object({
+    active: z.boolean().optional(),
+    deliveryFeeNgn: z.number().int().min(0, 'Delivery fee cannot be negative').max(20000, 'Maximum landmark fee is ₦20,000').optional(),
+  })
+  .refine((d) => d.active !== undefined || d.deliveryFeeNgn !== undefined, {
+    message: 'Provide "active" or "deliveryFeeNgn" to update',
+  });
+
 adminRouter.patch('/locations/states/:code', async (req, res, next) => {
   try {
-    const parsed = toggleLocationSchema.safeParse(req.body);
+    const parsed = toggleStateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Boolean "active" field is required' });
       return;
@@ -723,12 +732,14 @@ adminRouter.patch('/locations/states/:code', async (req, res, next) => {
 
 adminRouter.patch('/locations/landmarks/:id', async (req, res, next) => {
   try {
-    const parsed = toggleLocationSchema.safeParse(req.body);
+    const parsed = updateLandmarkSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'Boolean "active" field is required' });
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message ?? 'Invalid landmark update payload',
+      });
       return;
     }
-    const landmark = await setLandmarkActive(req.params.id, parsed.data.active);
+    const landmark = await updateLandmark(req.params.id, parsed.data);
     res.json({ landmark });
   } catch (err) {
     next(err);

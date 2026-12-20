@@ -95,14 +95,22 @@ export async function listLandmarks(includeInactive = false): Promise<LandmarkRe
   return (data ?? []) as LandmarkRecord[];
 }
 
-export async function setLandmarkActive(
+export async function updateLandmark(
   landmarkId: string,
-  active: boolean
+  patch: { active?: boolean; deliveryFeeNgn?: number }
 ): Promise<LandmarkRecord> {
+  const dbPatch: Record<string, unknown> = {};
+  if (patch.active !== undefined) {
+    dbPatch.active = patch.active ? 1 : 0;
+  }
+  if (patch.deliveryFeeNgn !== undefined) {
+    dbPatch.delivery_fee_ngn = patch.deliveryFeeNgn;
+  }
+
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from('landmarks')
-    .update({ active: active ? 1 : 0 })
+    .update(dbPatch)
     .eq('id', landmarkId)
     .select('*')
     .maybeSingle();
@@ -112,4 +120,11 @@ export async function setLandmarkActive(
     throw new Error('Delivery landmark not found');
   }
   return data as LandmarkRecord;
+}
+
+export async function setLandmarkActive(
+  landmarkId: string,
+  active: boolean
+): Promise<LandmarkRecord> {
+  return updateLandmark(landmarkId, { active });
 }

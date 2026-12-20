@@ -14,7 +14,12 @@ import {
   ProductRow,
   ProductVariantRow,
 } from '../services/catalog';
-import { confirmPaidOrderByReference, OrderRecord } from '../services/orderFulfillment';
+import {
+  checkOrderPaymentStatus,
+  confirmPaidOrderByReference,
+  OrderRecord,
+  PaymentCheckResult,
+} from '../services/orderFulfillment';
 import {
   getSettlementLock,
   initializePaystackPayment,
@@ -332,6 +337,56 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
   }
 });
 
+function buildVerifiedOrderPayload(result: {
+  order: OrderRecord;
+  alreadyConfirmed: boolean;
+  sms: PaymentCheckResult['sms'];
+}) {
+  return {
+    verified: true,
+    gatewayStatus: 'success',
+    alreadyConfirmed: result.alreadyConfirmed,
+    order: {
+      id: result.order.id,
+      orderCode: result.order.order_code,
+      trackingToken: result.order.tracking_token,
+      trackingUrl: `${config.basePublicUrl}/t/${result.order.tracking_token}`,
+      paymentStatus: result.order.payment_status,
+      fulfillmentStatus: result.order.fulfillment_status,
+      totalNgn: result.order.total_ngn,
+      landmarkName: result.order.landmark_name,
+    },
+    smsPreview: result.sms,
+    settlementLock: getSettlementLock(),
+  };
+}
+
+storefrontRouter.get('/checkout/status/:reference', async (req, res) => {
+  const reference = typeof req.params.reference === 'string' ? req.params.reference.trim() : '';
+
+  if (!reference) {
+    res.status(400).json({ error: 'Payment reference is required' });
+    return;
+  }
+
+  try {
+    const result = await checkOrderPaymentStatus(reference);
+    if (!result.verified) {
+      res.json({
+        verified: false,
+        gatewayStatus: result.gatewayStatus,
+      });
+      return;
+    }
+
+    res.json(buildVerifiedOrderPayload(result));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Status check failed';
+    const status = msg.includes('not found') ? 404 : msg.includes('not configured') ? 503 : 400;
+    res.status(status).json({ error: msg });
+  }
+});
+
 storefrontRouter.post('/checkout/verify', async (req, res) => {
   const reference = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
 
@@ -342,22 +397,7 @@ storefrontRouter.post('/checkout/verify', async (req, res) => {
 
   try {
     const result = await confirmPaidOrderByReference(reference);
-    res.json({
-      verified: true,
-      alreadyConfirmed: result.alreadyConfirmed,
-      order: {
-        id: result.order.id,
-        orderCode: result.order.order_code,
-        trackingToken: result.order.tracking_token,
-        trackingUrl: `${config.basePublicUrl}/t/${result.order.tracking_token}`,
-        paymentStatus: result.order.payment_status,
-        fulfillmentStatus: result.order.fulfillment_status,
-        totalNgn: result.order.total_ngn,
-        landmarkName: result.order.landmark_name,
-      },
-      smsPreview: result.sms,
-      settlementLock: getSettlementLock(),
-    });
+    res.json(buildVerifiedOrderPayload(result));
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Verification failed';
     res.status(msg.includes('not configured') ? 503 : 400).json({ error: msg });

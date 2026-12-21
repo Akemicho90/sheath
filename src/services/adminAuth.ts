@@ -47,6 +47,36 @@ export async function authenticateAdminWithSupabase(email: string, password: str
   };
 }
 
+export async function refreshAdminSupabaseSession(refreshToken: string) {
+  const cleanRefresh = refreshToken.trim();
+  if (!cleanRefresh) {
+    throw new Error('Refresh token is required');
+  }
+
+  const { data, error } = await getSupabasePublic().auth.refreshSession({
+    refresh_token: cleanRefresh,
+  });
+
+  if (error || !data.session || !data.user) {
+    throw new Error(error?.message || 'Admin session expired. Please sign in again.');
+  }
+
+  const allowed = await isAuthorizedAdmin(data.user);
+  if (!allowed) {
+    throw new Error('This Supabase account does not have Sheath admin role.');
+  }
+
+  return {
+    token: data.session.access_token,
+    refreshToken: data.session.refresh_token,
+    expiresInSeconds: data.session.expires_in ?? 3600,
+    user: {
+      id: data.user.id,
+      email: data.user.email ?? '',
+    },
+  };
+}
+
 export async function verifyAdminAccessToken(token: string): Promise<User | null> {
   if (!token) return null;
   const supabaseAdmin = getSupabaseAdmin();

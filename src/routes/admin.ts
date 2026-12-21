@@ -5,6 +5,7 @@ import { config } from '../config';
 import { getSupabaseAdmin } from '../lib/supabase';
 import {
   authenticateAdminWithSupabase,
+  refreshAdminSupabaseSession,
   requestAdminPasswordReset,
   verifyAdminAccessToken,
 } from '../services/adminAuth';
@@ -70,6 +71,28 @@ adminRouter.post('/auth', async (req, res) => {
     const msg = err instanceof Error ? err.message : 'Authentication failed';
     const status = msg.includes('not configured') ? 503 : 401;
     res.status(status).json({ error: msg });
+  }
+});
+
+adminRouter.post('/auth/refresh', async (req, res) => {
+  const refreshToken = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
+  if (!refreshToken) {
+    res.status(400).json({ error: 'Refresh token is required' });
+    return;
+  }
+
+  try {
+    const session = await refreshAdminSupabaseSession(refreshToken);
+    res.json({
+      authenticated: true,
+      token: session.token,
+      refreshToken: session.refreshToken,
+      expiresInSeconds: session.expiresInSeconds,
+      user: session.user,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Session refresh failed';
+    res.status(401).json({ error: msg });
   }
 });
 

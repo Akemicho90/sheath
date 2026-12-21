@@ -67,11 +67,14 @@ export const config = {
       process.env.SETTLEMENT_ACCOUNT_NAME ??
       'SHEATH WELLNESS VENTURES',
   },
-  twilio: {
-    accountSid: (process.env.TWILIO_ACCOUNT_SID ?? '').trim(),
-    authToken: (process.env.TWILIO_AUTH_TOKEN ?? '').trim(),
-    fromNumber: (process.env.TWILIO_FROM_NUMBER ?? '').trim(),
-    messagingServiceSid: (process.env.TWILIO_MESSAGING_SERVICE_SID ?? '').trim(),
+  email: {
+    from: (process.env.EMAIL_FROM || 'Sheath <onboarding@resend.dev>').trim(),
+    resendApiKey: (process.env.RESEND_API_KEY ?? '').trim(),
+    smtpHost: (process.env.SMTP_HOST ?? '').trim(),
+    smtpPort: parseNumberEnv(process.env.SMTP_PORT, 587, 1),
+    smtpSecure: process.env.SMTP_SECURE === 'true' || process.env.SMTP_PORT === '465',
+    smtpUser: (process.env.SMTP_USER ?? '').trim(),
+    smtpPass: (process.env.SMTP_PASS ?? '').trim(),
   },
 };
 

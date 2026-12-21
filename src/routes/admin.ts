@@ -19,7 +19,7 @@ import {
 } from '../services/locations';
 import { OrderRecord } from '../services/orderFulfillment';
 import { getSettlementLock, refundPaystackPayment } from '../services/paystack';
-import { sendRiderDispatchSms } from '../services/sms';
+import { sendRiderDispatchEmail } from '../services/email';
 
 export const adminRouter = Router();
 
@@ -376,10 +376,10 @@ adminRouter.get('/orders', async (req, res, next) => {
       return;
     }
 
-    const [{ data: itemsData }, { data: smsData }, { data: refundData }] = await Promise.all([
+    const [{ data: itemsData }, { data: emailData }, { data: refundData }] = await Promise.all([
       supabase.from('order_items').select('*').in('order_id', orderIds),
       supabase
-        .from('sms_logs')
+        .from('email_logs')
         .select('*')
         .in('order_id', orderIds)
         .order('created_at', { ascending: false }),
@@ -398,12 +398,12 @@ adminRouter.get('/orders', async (req, res, next) => {
       itemsByOrder.set(oid, list);
     }
 
-    const smsByOrder = new Map<string, unknown[]>();
-    for (const row of smsData ?? []) {
+    const emailsByOrder = new Map<string, unknown[]>();
+    for (const row of emailData ?? []) {
       const oid = String((row as { order_id: string }).order_id);
-      const list = smsByOrder.get(oid) ?? [];
+      const list = emailsByOrder.get(oid) ?? [];
       list.push(row);
-      smsByOrder.set(oid, list);
+      emailsByOrder.set(oid, list);
     }
 
     const refundsByOrder = new Map<string, unknown[]>();
@@ -418,7 +418,7 @@ adminRouter.get('/orders', async (req, res, next) => {
       ...order,
       packagingSealed: Boolean(order.packaging_sealed),
       items: itemsByOrder.get(order.id) ?? [],
-      smsLogs: smsByOrder.get(order.id) ?? [],
+      emailLogs: emailsByOrder.get(order.id) ?? [],
       refundLogs: refundsByOrder.get(order.id) ?? [],
     }));
 
@@ -431,6 +431,7 @@ adminRouter.get('/orders', async (req, res, next) => {
 const dispatchSchema = z.object({
   riderName: z.string().trim().min(2, 'Rider name is required').max(60),
   riderPhone: z.string().trim().min(10, 'Rider phone is required').max(16),
+  riderEmail: z.string().trim().email('Valid rider email is required'),
   landmarkName: z.string().trim().min(2).max(120).optional(),
   deliveryFeeNgn: z.number().int().min(0).max(10000).optional(),
   nightSurchargeNgn: z.number().int().min(0).max(5000).optional(),
@@ -480,6 +481,7 @@ adminRouter.post('/orders/:id/dispatch', async (req, res, next) => {
       .update({
         rider_name: parsed.data.riderName,
         rider_phone: parsed.data.riderPhone,
+        rider_email: parsed.data.riderEmail,
         landmark_name: nextLandmark,
         delivery_fee_ngn: nextDeliveryFee,
         night_surcharge_ngn: nextNightSurcharge,
@@ -493,10 +495,10 @@ adminRouter.post('/orders/:id/dispatch', async (req, res, next) => {
 
     if (updErr) throw new Error(updErr.message);
 
-    const sms = await sendRiderDispatchSms({
+    const email = await sendRiderDispatchEmail({
       orderId: order.id,
       orderCode: order.order_code,
-      riderPhone: parsed.data.riderPhone,
+      riderEmail: parsed.data.riderEmail,
       riderName: parsed.data.riderName,
       customerPhone: order.customer_phone,
       landmarkName: nextLandmark,
@@ -505,7 +507,7 @@ adminRouter.post('/orders/:id/dispatch', async (req, res, next) => {
       nightSurchargeNgn: nextNightSurcharge,
     });
 
-    res.json({ order: updated, riderSms: sms });
+    res.json({ order: updated, riderEmail: email });
   } catch (err) {
     next(err);
   }
@@ -677,12 +679,12 @@ adminRouter.get('/compliance', async (_req, res, next) => {
     const supabase = getSupabaseAdmin();
     const [
       { data: ordersData, error: ordersErr },
-      { data: recentSms, error: smsErr },
+      { data: recentEmails, error: emailErr },
       feedbackRes,
     ] = await Promise.all([
       supabase.from('orders').select('payment_status, total_ngn'),
       supabase
-        .from('sms_logs')
+        .from('email_logs')
         .select('*')
         .order('created_at', { ascending: false })
         .limit(20),
@@ -694,7 +696,7 @@ adminRouter.get('/compliance', async (_req, res, next) => {
     ]);
 
     if (ordersErr) throw new Error(ordersErr.message);
-    if (smsErr) throw new Error(smsErr.message);
+    if (emailErr) throw new Error(emailErr.message);
 
     const orderRows = (ordersData ?? []) as Array<{ payment_status: string; total_ngn: number }>;
     const stats = {
@@ -713,7 +715,7 @@ adminRouter.get('/compliance', async (_req, res, next) => {
       closedLoopRefundsEnforced: true,
       discreetPackagingProtocol: 'Plain opaque mailers with neutral labeling required prior to dispatch.',
       stats,
-      recentSms: recentSms ?? [],
+      recentEmails: recentEmails ?? [],
       recentFeedback: feedbackRes.error ? [] : (feedbackRes.data ?? []),
     });
   } catch (err) {

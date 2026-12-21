@@ -6,6 +6,7 @@ export interface PaystackInitInput {
   orderCode: string;
   amountNgn: number;
   customerPhone: string;
+  customerEmail?: string;
   reference: string;
   callbackUrl: string;
 }
@@ -89,7 +90,7 @@ export async function initializePaystackPayment(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      email: phoneToGuestEmail(input.customerPhone),
+      email: input.customerEmail?.trim() || phoneToGuestEmail(input.customerPhone),
       amount: amountKobo,
       currency: 'NGN',
       reference: input.reference,

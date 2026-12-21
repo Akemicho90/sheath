@@ -26,7 +26,7 @@ import {
   isPaystackLiveConfigured,
   verifyPaystackWebhookSignature,
 } from '../services/paystack';
-import { isTwilioConfigured, maskPhone } from '../services/sms';
+import { isEmailConfigured, maskEmail, maskPhone } from '../services/email';
 
 export const storefrontRouter = Router();
 
@@ -36,6 +36,10 @@ const checkoutSchema = z.object({
     .trim()
     .min(10, 'Enter a valid Nigerian phone number')
     .max(16),
+  customerEmail: z
+    .string()
+    .trim()
+    .email('Enter a valid email address for discreet tracking'),
   stateCode: z.string().trim().min(2).max(4).optional().default('EN'),
   landmarkId: z.string().trim().min(1),
   landmarkNotes: z
@@ -62,7 +66,7 @@ storefrontRouter.get('/health', (_req, res) => {
     auth: 'supabase',
     supabaseConfigured: isSupabaseConfigured(),
     paystackMode: isPaystackLiveConfigured() ? 'live' : 'sandbox',
-    twilioMode: isTwilioConfigured() ? 'live' : 'sandbox',
+    emailMode: isEmailConfigured() ? 'live' : 'sandbox',
     maxGuestOrderNgn: config.maxGuestOrderNgn,
     nightWindowActive: isNightWindow(),
     nightSurchargeNgn: config.nightSurchargeNgn,
@@ -134,7 +138,8 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
       return;
     }
 
-    const { customerPhone, stateCode, landmarkId, landmarkNotes, items } = parsed.data;
+    const { customerPhone, customerEmail, stateCode, landmarkId, landmarkNotes, items } =
+      parsed.data;
     const states = await getResolvedStates();
     const state = states.find((s) => s.code === stateCode.toUpperCase());
     if (!state || !state.isActive) {
@@ -266,6 +271,7 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
       tracking_token: trackingToken,
       user_id: optionalUser?.id ?? null,
       customer_phone: customerPhone,
+      customer_email: customerEmail,
       state_code: state.code,
       state_name: state.name,
       landmark_id: landmark.id,
@@ -310,6 +316,7 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
         orderCode,
         amountNgn: totalNgn,
         customerPhone,
+        customerEmail,
         reference: paymentReference,
         callbackUrl: `${config.basePublicUrl}/t/${trackingToken}`,
       });
@@ -341,7 +348,7 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
 function buildVerifiedOrderPayload(result: {
   order: OrderRecord;
   alreadyConfirmed: boolean;
-  sms: PaymentCheckResult['sms'];
+  email: PaymentCheckResult['email'];
 }) {
   return {
     verified: true,
@@ -357,7 +364,7 @@ function buildVerifiedOrderPayload(result: {
       totalNgn: result.order.total_ngn,
       landmarkName: result.order.landmark_name,
     },
-    smsPreview: result.sms,
+    emailPreview: result.email,
     settlementLock: getSettlementLock(),
   };
 }
@@ -480,6 +487,7 @@ storefrontRouter.get('/track/:token', async (req, res, next) => {
         orderCode: order.order_code,
         trackingToken: order.tracking_token,
         maskedPhone: maskPhone(order.customer_phone),
+        maskedEmail: order.customer_email ? maskEmail(order.customer_email) : undefined,
         stateName: order.state_name,
         landmarkName: order.landmark_name,
         landmarkNotes: order.landmark_notes,

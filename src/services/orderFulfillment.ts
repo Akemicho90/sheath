@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from '../lib/supabase';
+import { sendCustomerTrackingEmail } from './email';
 import { verifyPaystackPayment } from './paystack';
-import { sendCustomerTrackingSms } from './sms';
 
 export interface OrderRecord {
   id: string;
@@ -8,6 +8,7 @@ export interface OrderRecord {
   tracking_token: string;
   user_id: string | null;
   customer_phone: string;
+  customer_email: string;
   state_code: string;
   state_name: string;
   landmark_id: string;
@@ -23,6 +24,7 @@ export interface OrderRecord {
   fulfillment_status: string;
   rider_name: string;
   rider_phone: string;
+  rider_email: string;
   packaging_sealed: number;
   created_at: string;
   paid_at: string | null;
@@ -35,7 +37,7 @@ export interface PaymentCheckResult {
   gatewayStatus: string;
   alreadyConfirmed: boolean;
   order: OrderRecord;
-  sms: Record<string, unknown> | null;
+  email: Record<string, unknown> | null;
 }
 
 const TERMINAL_FAILED_GATEWAY_STATUSES = new Set(['failed', 'reversed']);
@@ -71,15 +73,15 @@ async function finalizePaidOrder(order: OrderRecord, mode: string) {
 
   const updatedOrder = updatedData as OrderRecord;
 
-  const sms = await sendCustomerTrackingSms({
+  const email = await sendCustomerTrackingEmail({
     orderId: updatedOrder.id,
     orderCode: updatedOrder.order_code,
-    customerPhone: updatedOrder.customer_phone,
+    customerEmail: updatedOrder.customer_email,
     trackingToken: updatedOrder.tracking_token,
     landmarkName: updatedOrder.landmark_name,
   });
 
-  return { order: updatedOrder, sms };
+  return { order: updatedOrder, email };
 }
 
 export async function checkOrderPaymentStatus(reference: string): Promise<PaymentCheckResult> {
@@ -98,8 +100,8 @@ export async function checkOrderPaymentStatus(reference: string): Promise<Paymen
   }
 
   if (order.payment_status === 'paid') {
-    const { data: existingSms } = await supabase
-      .from('sms_logs')
+    const { data: existingEmail } = await supabase
+      .from('email_logs')
       .select('*')
       .eq('order_id', order.id)
       .order('created_at', { ascending: false })
@@ -110,7 +112,7 @@ export async function checkOrderPaymentStatus(reference: string): Promise<Paymen
       gatewayStatus: 'success',
       alreadyConfirmed: true,
       order,
-      sms: (existingSms as Record<string, unknown> | null) ?? null,
+      email: (existingEmail as Record<string, unknown> | null) ?? null,
     };
   }
 
@@ -125,7 +127,7 @@ export async function checkOrderPaymentStatus(reference: string): Promise<Paymen
       gatewayStatus: verification.gatewayStatus,
       alreadyConfirmed: false,
       order,
-      sms: null,
+      email: null,
     };
   }
 
@@ -135,7 +137,7 @@ export async function checkOrderPaymentStatus(reference: string): Promise<Paymen
     gatewayStatus: verification.gatewayStatus,
     alreadyConfirmed: false,
     order: finalized.order,
-    sms: finalized.sms as unknown as Record<string, unknown> | null,
+    email: finalized.email as unknown as Record<string, unknown> | null,
   };
 }
 
@@ -147,6 +149,6 @@ export async function confirmPaidOrderByReference(reference: string) {
   return {
     order: result.order,
     alreadyConfirmed: result.alreadyConfirmed,
-    sms: result.sms,
+    email: result.email,
   };
 }

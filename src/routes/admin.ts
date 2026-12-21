@@ -607,6 +607,13 @@ adminRouter.post('/orders/:id/refund', async (req, res, next) => {
       return;
     }
 
+    if (order.fulfillment_status === 'delivered') {
+      res.status(400).json({
+        error: `Order ${order.order_code} has already been delivered and cannot be refunded.`,
+      });
+      return;
+    }
+
     let refundRef = parsed.data.transferReference || `TXF_${Date.now()}`;
     let status = 'completed';
 

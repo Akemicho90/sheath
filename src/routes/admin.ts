@@ -693,6 +693,7 @@ adminRouter.get('/compliance', async (_req, res, next) => {
     const stats = {
       totalOrders: orderRows.length,
       paidOrders: orderRows.filter((o) => o.payment_status === 'paid').length,
+      pendingOrders: orderRows.filter((o) => o.payment_status === 'pending').length,
       refundedOrders: orderRows.filter((o) => o.payment_status === 'refunded').length,
       settledVolumeNgn: orderRows
         .filter((o) => o.payment_status === 'paid')

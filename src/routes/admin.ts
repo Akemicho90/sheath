@@ -10,6 +10,7 @@ import {
 } from '../services/adminAuth';
 import { getProductWithVariants, listProductsWithVariants } from '../services/catalog';
 import {
+  createLandmark,
   getResolvedStates,
   listLandmarks,
   setStateActive,
@@ -725,6 +726,34 @@ adminRouter.patch('/locations/states/:code', async (req, res, next) => {
     }
     const states = await setStateActive(req.params.code, parsed.data.active);
     res.json({ states });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const createLandmarkSchema = z.object({
+  name: z.string().trim().min(2, 'Landmark name is required').max(90),
+  zone: z.string().trim().min(2, 'Zone label is required').max(60),
+  deliveryFeeNgn: z
+    .number()
+    .int()
+    .min(0, 'Delivery fee cannot be negative')
+    .max(20000, 'Maximum landmark fee is ₦20,000'),
+  etaMinutes: z.number().int().min(5).max(180).optional().default(25),
+  active: z.boolean().optional().default(true),
+});
+
+adminRouter.post('/locations/landmarks', async (req, res, next) => {
+  try {
+    const parsed = createLandmarkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: parsed.error.issues[0]?.message ?? 'Invalid landmark details',
+      });
+      return;
+    }
+    const landmark = await createLandmark(parsed.data);
+    res.status(201).json({ landmark });
   } catch (err) {
     next(err);
   }

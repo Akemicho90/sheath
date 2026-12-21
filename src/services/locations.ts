@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { findStateByCode, NIGERIAN_STATES, NigerianState } from '../data/locations';
 import { getSupabaseAdmin } from '../lib/supabase';
 
@@ -92,7 +93,46 @@ export async function listLandmarks(includeInactive = false): Promise<LandmarkRe
 
   const { data, error } = await query;
   if (error) throw new Error(error.message);
-  return (data ?? []) as LandmarkRecord[];
+  const rows = (data ?? []) as LandmarkRecord[];
+  return rows.sort((a, b) => {
+    if (a.id === 'lm-other' && b.id !== 'lm-other') return 1;
+    if (b.id === 'lm-other' && a.id !== 'lm-other') return -1;
+    return 0;
+  });
+}
+
+export async function createLandmark(input: {
+  name: string;
+  zone: string;
+  deliveryFeeNgn: number;
+  etaMinutes: number;
+  active: boolean;
+}): Promise<LandmarkRecord> {
+  const slug = input.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '')
+    .slice(0, 24);
+  const id = `lm-${slug || 'zone'}-${crypto.randomBytes(2).toString('hex')}`;
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from('landmarks')
+    .insert({
+      id,
+      name: input.name,
+      zone: input.zone,
+      delivery_fee_ngn: input.deliveryFeeNgn,
+      eta_minutes: input.etaMinutes,
+      active: input.active ? 1 : 0,
+    })
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Unable to create delivery landmark');
+  }
+  return data as LandmarkRecord;
 }
 
 export async function updateLandmark(

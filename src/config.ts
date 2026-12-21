@@ -52,11 +52,11 @@ export const config = {
       process.env.SETTLEMENT_ACCOUNT_NAME ??
       'SHEATH WELLNESS VENTURES',
   },
-  termii: {
-    baseUrl: (process.env.TERMII_BASE_URL || 'https://api.ng.termii.com').replace(/\/+$/, ''),
-    apiKey: (process.env.TERMII_API_KEY ?? '').trim(),
-    senderId: (process.env.TERMII_SENDER_ID || 'Sheath').trim(),
-    channel: (process.env.TERMII_CHANNEL || 'dnd').trim(),
+  twilio: {
+    accountSid: (process.env.TWILIO_ACCOUNT_SID ?? '').trim(),
+    authToken: (process.env.TWILIO_AUTH_TOKEN ?? '').trim(),
+    fromNumber: (process.env.TWILIO_FROM_NUMBER ?? '').trim(),
+    messagingServiceSid: (process.env.TWILIO_MESSAGING_SERVICE_SID ?? '').trim(),
   },
 };
 

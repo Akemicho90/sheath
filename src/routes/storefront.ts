@@ -26,7 +26,7 @@ import {
   isPaystackLiveConfigured,
   verifyPaystackWebhookSignature,
 } from '../services/paystack';
-import { maskPhone } from '../services/termii';
+import { isTwilioConfigured, maskPhone } from '../services/sms';
 
 export const storefrontRouter = Router();
 
@@ -62,7 +62,7 @@ storefrontRouter.get('/health', (_req, res) => {
     auth: 'supabase',
     supabaseConfigured: isSupabaseConfigured(),
     paystackMode: isPaystackLiveConfigured() ? 'live' : 'sandbox',
-    termiiMode: config.termii.apiKey ? 'live' : 'sandbox',
+    twilioMode: isTwilioConfigured() ? 'live' : 'sandbox',
     maxGuestOrderNgn: config.maxGuestOrderNgn,
     nightWindowActive: isNightWindow(),
     nightSurchargeNgn: config.nightSurchargeNgn,

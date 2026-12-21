@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from '../lib/supabase';
 import { verifyPaystackPayment } from './paystack';
-import { sendCustomerTrackingSms } from './termii';
+import { sendCustomerTrackingSms } from './sms';
 
 export interface OrderRecord {
   id: string;

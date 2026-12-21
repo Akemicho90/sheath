@@ -19,7 +19,7 @@ import {
 } from '../services/locations';
 import { OrderRecord } from '../services/orderFulfillment';
 import { getSettlementLock, refundPaystackPayment } from '../services/paystack';
-import { sendRiderDispatchSms } from '../services/termii';
+import { sendRiderDispatchSms } from '../services/sms';
 
 export const adminRouter = Router();
 

@@ -5,7 +5,7 @@ import { getSupabaseAdmin, isSupabaseConfigured } from './lib/supabase';
 import { adminRouter } from './routes/admin';
 import { storefrontRouter } from './routes/storefront';
 import { OrderRecord } from './services/orderFulfillment';
-import { maskPhone } from './services/termii';
+import { maskPhone } from './services/sms';
 
 function escapeHtml(value: string): string {
   return value

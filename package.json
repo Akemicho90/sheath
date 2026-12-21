@@ -2,7 +2,7 @@
   "name": "sheath-backend",
   "version": "1.0.0",
   "private": true,
-  "description": "Sheath discreet wellness delivery backend API (Supabase + Paystack + Termii)",
+  "description": "Sheath discreet wellness delivery backend API (Supabase + Paystack + Twilio)",
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",

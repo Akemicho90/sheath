@@ -5,21 +5,24 @@ import { getSupabaseAdmin } from '../lib/supabase';
 export function normalizeNigerianPhone(phone: string): string {
   const cleaned = phone.replace(/[\s\-()]/g, '');
   if (cleaned.startsWith('+2340') && cleaned.length >= 14) {
-    return `234${cleaned.slice(5)}`;
+    return `+234${cleaned.slice(5)}`;
   }
   if (cleaned.startsWith('+234')) {
-    return cleaned.slice(1);
-  }
-  if (cleaned.startsWith('2340') && cleaned.length >= 13) {
-    return `234${cleaned.slice(4)}`;
-  }
-  if (cleaned.startsWith('234') && cleaned.length >= 13) {
     return cleaned;
   }
-  if (cleaned.startsWith('0') && cleaned.length === 11) {
-    return `234${cleaned.slice(1)}`;
+  if (cleaned.startsWith('2340') && cleaned.length >= 13) {
+    return `+234${cleaned.slice(4)}`;
   }
-  return cleaned.replace(/^\+/, '');
+  if (cleaned.startsWith('234') && cleaned.length >= 13) {
+    return `+${cleaned}`;
+  }
+  if (cleaned.startsWith('0') && cleaned.length === 11) {
+    return `+234${cleaned.slice(1)}`;
+  }
+  if (cleaned.startsWith('+')) {
+    return cleaned;
+  }
+  return `+${cleaned}`;
 }
 
 export function maskPhone(phone: string): string {
@@ -28,44 +31,61 @@ export function maskPhone(phone: string): string {
   return `${digits.slice(0, 4)}••••${digits.slice(-3)}`;
 }
 
+export function isTwilioConfigured(): boolean {
+  return Boolean(
+    config.twilio.accountSid &&
+      config.twilio.authToken &&
+      (config.twilio.fromNumber || config.twilio.messagingServiceSid)
+  );
+}
+
 export interface SmsDispatchResult {
   id: string;
-  provider: 'termii' | 'sandbox';
+  provider: 'twilio' | 'sandbox';
   status: string;
   providerMessageId: string | null;
   recipientPhone: string;
   message: string;
 }
 
-async function postTermiiSms(params: {
+async function postTwilioSms(params: {
   to: string;
-  from: string;
-  sms: string;
-  channel: string;
+  body: string;
 }): Promise<{ ok: boolean; messageId: string | null; errorMessage?: string }> {
-  const response = await fetch(`${config.termii.baseUrl}/api/sms/send`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      to: params.to,
-      from: params.from,
-      sms: params.sms,
-      type: 'plain',
-      channel: params.channel,
-      api_key: config.termii.apiKey,
-    }),
-  });
+  const { accountSid, authToken, fromNumber, messagingServiceSid } = config.twilio;
+  const authHeader = Buffer.from(`${accountSid}:${authToken}`, 'utf8').toString('base64');
+
+  const form = new URLSearchParams();
+  form.set('To', params.to);
+  form.set('Body', params.body);
+  if (messagingServiceSid) {
+    form.set('MessagingServiceSid', messagingServiceSid);
+  } else if (fromNumber) {
+    form.set('From', fromNumber);
+  }
+
+  const response = await fetch(
+    `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: form.toString(),
+    }
+  );
 
   const rawText = await response.text();
-  let data: { message_id?: string; message?: string; code?: string } = {};
+  let data: { sid?: string; status?: string; message?: string; code?: number } = {};
   try {
     data = rawText ? (JSON.parse(rawText) as typeof data) : {};
   } catch {
     data = { message: rawText.slice(0, 180) || response.statusText };
   }
 
-  if (response.ok && data.message_id) {
-    return { ok: true, messageId: data.message_id };
+  if (response.ok && data.sid) {
+    return { ok: true, messageId: data.sid };
   }
 
   return {
@@ -85,61 +105,35 @@ export async function sendSms(params: {
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
 
-  let provider: 'termii' | 'sandbox' = 'sandbox';
+  let provider: 'twilio' | 'sandbox' = 'sandbox';
   let status = 'sandbox_logged';
   let providerMessageId: string | null = `SBX-SMS-${id.slice(0, 8)}`;
 
-  if (config.termii.apiKey) {
-    provider = 'termii';
+  if (isTwilioConfigured()) {
+    provider = 'twilio';
     try {
-      const attempts: Array<{ from: string; channel: string }> = [
-        { from: config.termii.senderId, channel: config.termii.channel },
-      ];
+      const res = await postTwilioSms({
+        to: normalizedPhone,
+        body: params.message,
+      });
 
-      // Fall back to Termii's shared system sender if custom Sender ID is not yet approved
-      if (config.termii.senderId.toLowerCase() !== 'n-alert') {
-        attempts.push({ from: 'N-Alert', channel: config.termii.channel });
-        if (config.termii.channel !== 'generic') {
-          attempts.push({ from: 'N-Alert', channel: 'generic' });
-        }
-      }
-
-      let lastError = 'Termii SMS dispatch failed';
-      for (const attempt of attempts) {
-        const res = await postTermiiSms({
-          to: normalizedPhone,
-          from: attempt.from,
-          sms: params.message,
-          channel: attempt.channel,
-        });
-        if (res.ok && res.messageId) {
-          status = 'sent';
-          providerMessageId = res.messageId;
-          lastError = '';
-          break;
-        }
-        lastError = res.errorMessage ?? lastError;
-        const senderRejected = /sender|application|not found|approved|route/i.test(lastError);
-        if (!senderRejected) {
-          break;
-        }
-      }
-
-      if (lastError) {
-        status = `error: ${lastError}`;
+      if (res.ok && res.messageId) {
+        status = 'sent';
+        providerMessageId = res.messageId;
+      } else {
+        const errText = res.errorMessage ?? 'Twilio SMS dispatch failed';
+        status = `error: ${errText}`;
         providerMessageId = null;
-        console.error('[Termii] SMS failed:', {
+        console.error('[Twilio] SMS failed:', {
           recipientPhone: normalizedPhone,
-          configuredSender: config.termii.senderId,
-          channel: config.termii.channel,
-          error: lastError,
+          error: errText,
         });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'network failure';
       status = `error: ${msg}`;
       providerMessageId = null;
-      console.error('[Termii] SMS exception:', msg);
+      console.error('[Twilio] SMS exception:', msg);
     }
   }
 

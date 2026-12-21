@@ -712,10 +712,15 @@ const updateLandmarkSchema = z
   .object({
     active: z.boolean().optional(),
     deliveryFeeNgn: z.number().int().min(0, 'Delivery fee cannot be negative').max(20000, 'Maximum landmark fee is ₦20,000').optional(),
+    stateCode: z.string().trim().min(2).max(4).optional(),
   })
-  .refine((d) => d.active !== undefined || d.deliveryFeeNgn !== undefined, {
-    message: 'Provide "active" or "deliveryFeeNgn" to update',
-  });
+  .refine(
+    (d) =>
+      d.active !== undefined || d.deliveryFeeNgn !== undefined || d.stateCode !== undefined,
+    {
+      message: 'Provide "active", "deliveryFeeNgn", or "stateCode" to update',
+    }
+  );
 
 adminRouter.patch('/locations/states/:code', async (req, res, next) => {
   try {
@@ -732,6 +737,7 @@ adminRouter.patch('/locations/states/:code', async (req, res, next) => {
 });
 
 const createLandmarkSchema = z.object({
+  stateCode: z.string().trim().min(2).max(4).optional().default('EN'),
   name: z.string().trim().min(2, 'Landmark name is required').max(90),
   zone: z.string().trim().min(2, 'Zone label is required').max(60),
   deliveryFeeNgn: z

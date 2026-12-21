@@ -151,7 +151,7 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
 
     const { data: landmarkData, error: lmErr } = await supabase
       .from('landmarks')
-      .select('id, name, delivery_fee_ngn')
+      .select('id, state_code, name, delivery_fee_ngn')
       .eq('id', landmarkId)
       .eq('active', 1)
       .maybeSingle();
@@ -159,11 +159,12 @@ storefrontRouter.post('/checkout', async (req, res, next) => {
     if (lmErr) throw new Error(lmErr.message);
 
     const landmark = landmarkData as
-      | { id: string; name: string; delivery_fee_ngn: number }
+      | { id: string; state_code?: string; name: string; delivery_fee_ngn: number }
       | null;
 
-    if (!landmark) {
-      res.status(400).json({ error: 'Selected delivery landmark is unavailable' });
+    const landmarkState = (landmark?.state_code ?? 'EN').toUpperCase();
+    if (!landmark || (landmarkState !== state.code && landmarkState !== 'ALL')) {
+      res.status(400).json({ error: 'Selected delivery landmark is unavailable for this state' });
       return;
     }
 

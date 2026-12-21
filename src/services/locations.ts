@@ -6,6 +6,7 @@ const ACTIVE_STATES_SETTING_KEY = 'active_state_codes';
 
 export interface LandmarkRecord {
   id: string;
+  state_code: string;
   name: string;
   zone: string;
   delivery_fee_ngn: number;
@@ -102,12 +103,18 @@ export async function listLandmarks(includeInactive = false): Promise<LandmarkRe
 }
 
 export async function createLandmark(input: {
+  stateCode?: string;
   name: string;
   zone: string;
   deliveryFeeNgn: number;
   etaMinutes: number;
   active: boolean;
 }): Promise<LandmarkRecord> {
+  const normalizedState = (input.stateCode ?? 'EN').trim().toUpperCase();
+  if (normalizedState !== 'ALL' && !findStateByCode(normalizedState)) {
+    throw new Error(`Unsupported state code: ${input.stateCode}`);
+  }
+
   const slug = input.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
@@ -120,6 +127,7 @@ export async function createLandmark(input: {
     .from('landmarks')
     .insert({
       id,
+      state_code: normalizedState,
       name: input.name,
       zone: input.zone,
       delivery_fee_ngn: input.deliveryFeeNgn,
@@ -137,7 +145,7 @@ export async function createLandmark(input: {
 
 export async function updateLandmark(
   landmarkId: string,
-  patch: { active?: boolean; deliveryFeeNgn?: number }
+  patch: { active?: boolean; deliveryFeeNgn?: number; stateCode?: string }
 ): Promise<LandmarkRecord> {
   const dbPatch: Record<string, unknown> = {};
   if (patch.active !== undefined) {
@@ -145,6 +153,13 @@ export async function updateLandmark(
   }
   if (patch.deliveryFeeNgn !== undefined) {
     dbPatch.delivery_fee_ngn = patch.deliveryFeeNgn;
+  }
+  if (patch.stateCode !== undefined) {
+    const normalized = patch.stateCode.trim().toUpperCase();
+    if (normalized !== 'ALL' && !findStateByCode(normalized)) {
+      throw new Error(`Unsupported state code: ${patch.stateCode}`);
+    }
+    dbPatch.state_code = normalized;
   }
 
   const supabase = getSupabaseAdmin();
